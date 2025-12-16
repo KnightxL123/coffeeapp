@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
-import '../models/coffee.dart';
+import '../models/cart_item.dart';
 import 'checkout_page.dart';
 import 'login_screen.dart';
 
 class CartPage extends StatefulWidget {
-  final List<Coffee> cartItems;
+  final List<CartItem> cartItems;
   final VoidCallback onCartUpdated;
 
   const CartPage({
@@ -20,61 +20,41 @@ class CartPage extends StatefulWidget {
 }
 
 class _CartPageState extends State<CartPage> {
-  late Map<Coffee, int> _quantities;
-
-  @override
-  void initState() {
-    super.initState();
-    _quantities = {};
-    for (final coffee in widget.cartItems) {
-      _quantities[coffee] = (_quantities[coffee] ?? 0) + 1;
-    }
-  }
-
   double get _totalPrice {
     double total = 0;
-    _quantities.forEach((coffee, qty) {
-      total += coffee.price * qty;
-    });
+    for (final item in widget.cartItems) {
+      total += item.totalPrice;
+    }
     return total;
   }
 
-  void _increment(Coffee coffee) {
+  void _increment(CartItem item) {
     setState(() {
-      _quantities[coffee] = (_quantities[coffee] ?? 0) + 1;
-      widget.cartItems.add(coffee);
+      item.quantity++;
     });
     widget.onCartUpdated();
   }
 
-  void _decrement(Coffee coffee) {
-    final current = _quantities[coffee] ?? 0;
-    if (current == 0) return;
+  void _decrement(CartItem item) {
+    if (item.quantity <= 1) {
+      _remove(item);
+      return;
+    }
     setState(() {
-      if (current <= 1) {
-        _quantities.remove(coffee);
-      } else {
-        _quantities[coffee] = current - 1;
-      }
-      final index = widget.cartItems.lastIndexOf(coffee);
-      if (index != -1) {
-        widget.cartItems.removeAt(index);
-      }
+      item.quantity--;
     });
     widget.onCartUpdated();
   }
 
-  void _remove(Coffee coffee) {
+  void _remove(CartItem item) {
     setState(() {
-      _quantities.remove(coffee);
-      widget.cartItems.removeWhere((c) => identical(c, coffee));
+      widget.cartItems.removeWhere((c) => c.cartKey == item.cartKey);
     });
     widget.onCartUpdated();
   }
 
   @override
   Widget build(BuildContext context) {
-    final entries = _quantities.entries.toList();
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
@@ -96,7 +76,7 @@ class _CartPageState extends State<CartPage> {
           ),
         ),
         child: SafeArea(
-          child: _quantities.isEmpty
+          child: widget.cartItems.isEmpty
               ? (user == null
                   ? _buildGuestLoginPrompt(context)
                   : _buildEmptyState())
@@ -105,11 +85,10 @@ class _CartPageState extends State<CartPage> {
                     Expanded(
                       child: ListView.separated(
                         padding: const EdgeInsets.all(16.0),
-                        itemCount: entries.length,
+                        itemCount: widget.cartItems.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
-                          final coffee = entries[index].key;
-                          final qty = entries[index].value;
+                          final item = widget.cartItems[index];
                           return TweenAnimationBuilder<double>(
                             tween: Tween(begin: 0.96, end: 1.0),
                             duration: const Duration(milliseconds: 250),
@@ -120,7 +99,7 @@ class _CartPageState extends State<CartPage> {
                                 child: child,
                               );
                             },
-                            child: _buildCartItem(coffee, qty),
+                            child: _buildCartItem(item),
                           );
                         },
                       ),
@@ -241,9 +220,7 @@ class _CartPageState extends State<CartPage> {
     );
   }
 
-  Widget _buildCartItem(Coffee coffee, int quantity) {
-    final double lineTotal = coffee.price * quantity;
-
+  Widget _buildCartItem(CartItem item) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFFFF8F0),
@@ -283,9 +260,9 @@ class _CartPageState extends State<CartPage> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: coffee.imageUrl.isNotEmpty
+                child: item.coffee.imageUrl.isNotEmpty
                     ? Image.network(
-                        coffee.imageUrl,
+                        item.coffee.imageUrl,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => _buildProductPlaceholder(),
                       )
@@ -298,26 +275,47 @@ class _CartPageState extends State<CartPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    coffee.name,
+                    item.coffee.name,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    '\$${coffee.price.toStringAsFixed(2)} each',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Colors.black87,
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.brown.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.size,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.brown.shade700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '₱${item.price.toStringAsFixed(0)} each',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'x $quantity = \$${lineTotal.toStringAsFixed(2)}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.black54,
+                    'x ${item.quantity} = ₱${item.totalPrice.toStringAsFixed(0)}',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.brown.shade600,
                     ),
                   ),
                 ],
@@ -329,7 +327,7 @@ class _CartPageState extends State<CartPage> {
                   children: [
                     _buildCircleButton(
                       icon: Icons.remove,
-                      onTap: () => _decrement(coffee),
+                      onTap: () => _decrement(item),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8.0),
@@ -338,20 +336,20 @@ class _CartPageState extends State<CartPage> {
                         transitionBuilder: (child, animation) =>
                             ScaleTransition(scale: animation, child: child),
                         child: Text(
-                          '$quantity',
-                          key: ValueKey<int>(quantity),
+                          '${item.quantity}',
+                          key: ValueKey<int>(item.quantity),
                           style: const TextStyle(fontSize: 16),
                         ),
                       ),
                     ),
                     _buildCircleButton(
                       icon: Icons.add,
-                      onTap: () => _increment(coffee),
+                      onTap: () => _increment(item),
                     ),
                   ],
                 ),
                 TextButton(
-                  onPressed: () => _remove(coffee),
+                  onPressed: () => _remove(item),
                   child: const Text(
                     'Remove',
                     style: TextStyle(
@@ -431,7 +429,7 @@ class _CartPageState extends State<CartPage> {
                 ),
               ),
               Text(
-                '\$${_totalPrice.toStringAsFixed(2)}',
+                '₱${_totalPrice.toStringAsFixed(0)}',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -444,7 +442,7 @@ class _CartPageState extends State<CartPage> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _quantities.isEmpty
+              onPressed: widget.cartItems.isEmpty
                   ? null
                   : () {
                       Navigator.push(
@@ -454,7 +452,7 @@ class _CartPageState extends State<CartPage> {
                             cartItems: widget.cartItems,
                             onCartCleared: () {
                               setState(() {
-                                _quantities.clear();
+                                widget.cartItems.clear();
                               });
                               widget.onCartUpdated();
                             },

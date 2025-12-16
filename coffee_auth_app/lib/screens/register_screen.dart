@@ -136,7 +136,8 @@ class _RegisterScreenState extends State<RegisterScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           AppSnackBars.success('Registration successful'),
         );
-        Navigator.pop(context);
+        // Pop all routes back to AuthGate so it can handle the logged-in state
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
@@ -330,8 +331,17 @@ class _RegisterScreenState extends State<RegisterScreen>
                 if (value == null || value.isEmpty) {
                   return 'Please enter a password';
                 }
-                if (value.length < 6) {
-                  return 'Password must be at least 6 characters';
+                if (value.length < 8) {
+                  return 'Password must be at least 8 characters';
+                }
+                if (!RegExp(r'[A-Z]').hasMatch(value)) {
+                  return 'Password must contain at least 1 uppercase letter';
+                }
+                if (!RegExp(r'[0-9]').hasMatch(value)) {
+                  return 'Password must contain at least 1 number';
+                }
+                if (!RegExp(r'[!@#$%^&*(),.?":{}|<>]').hasMatch(value)) {
+                  return 'Password must contain at least 1 special character';
                 }
                 return null;
               },

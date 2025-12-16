@@ -468,7 +468,7 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
         icon: const Icon(Icons.add),
         label: const Text('Add Product'),
       ),
-      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      body: StreamBuilder<QuerySnapshot>(
         stream: FirebaseFirestore.instance
             .collection('coffees')
             .orderBy('createdAt', descending: true)
@@ -527,7 +527,7 @@ class _AdminProductsPageState extends State<AdminProductsPage> {
                     delegate: SliverChildBuilderDelegate(
                       (context, index) {
                         final doc = docs[index];
-                        final data = doc.data();
+                        final data = (doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
                         final docId = doc.id;
                         final name = data['name'] as String? ?? 'Unnamed';
                         final price =

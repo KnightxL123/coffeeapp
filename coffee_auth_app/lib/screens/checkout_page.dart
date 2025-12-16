@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 
-import '../models/coffee.dart';
+import '../models/cart_item.dart';
 import '../widgets/app_snackbars.dart';
 import 'order_history_page.dart';
 
 class CheckoutPage extends StatefulWidget {
-  final List<Coffee> cartItems;
+  final List<CartItem> cartItems;
   final VoidCallback onCartCleared;
 
   const CheckoutPage({
@@ -21,30 +22,18 @@ class CheckoutPage extends StatefulWidget {
 }
 
 class _CheckoutPageState extends State<CheckoutPage> {
-  late Map<Coffee, int> _summary;
   String _selectedPaymentMethod = 'cash'; // 'cash' or 'gcash'
-
-  @override
-  void initState() {
-    super.initState();
-    _summary = {};
-    for (final coffee in widget.cartItems) {
-      _summary[coffee] = (_summary[coffee] ?? 0) + 1;
-    }
-  }
 
   double get _totalPrice {
     double total = 0;
-    _summary.forEach((coffee, qty) {
-      total += coffee.price * qty;
-    });
+    for (final item in widget.cartItems) {
+      total += item.totalPrice;
+    }
     return total;
   }
 
   @override
   Widget build(BuildContext context) {
-    final entries = _summary.entries.toList();
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('Order Summary'),
@@ -64,18 +53,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
           ),
         ),
         child: SafeArea(
-          child: _summary.isEmpty
+          child: widget.cartItems.isEmpty
               ? _buildEmptyState()
               : Column(
                   children: [
                     Expanded(
                       child: ListView.separated(
                         padding: const EdgeInsets.all(16.0),
-                        itemCount: entries.length,
+                        itemCount: widget.cartItems.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
-                          final coffee = entries[index].key;
-                          final qty = entries[index].value;
+                          final item = widget.cartItems[index];
                           return TweenAnimationBuilder<double>(
                             tween: Tween(begin: 0.96, end: 1.0),
                             duration: const Duration(milliseconds: 250),
@@ -86,7 +74,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                                 child: child,
                               );
                             },
-                            child: _buildSummaryItem(coffee, qty),
+                            child: _buildSummaryItem(item),
                           );
                         },
                       ),
@@ -146,9 +134,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
     );
   }
 
-  Widget _buildSummaryItem(Coffee coffee, int quantity) {
-    final lineTotal = coffee.price * quantity;
-
+  Widget _buildSummaryItem(CartItem item) {
     return Container(
       decoration: BoxDecoration(
         color: const Color(0xFFFFF8F0),
@@ -188,9 +174,9 @@ class _CheckoutPageState extends State<CheckoutPage> {
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
-                child: coffee.imageUrl.isNotEmpty
+                child: item.coffee.imageUrl.isNotEmpty
                     ? Image.network(
-                        coffee.imageUrl,
+                        item.coffee.imageUrl,
                         fit: BoxFit.contain,
                         errorBuilder: (_, __, ___) => _buildProductPlaceholder(),
                       )
@@ -203,19 +189,39 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    coffee.name,
+                    item.coffee.name,
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    '\$${coffee.price.toStringAsFixed(2)} each',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Colors.black87,
-                    ),
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.brown.shade100,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          item.size,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.brown.shade700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '₱${item.price.toStringAsFixed(0)} each',
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: Colors.black87,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -224,12 +230,12 @@ class _CheckoutPageState extends State<CheckoutPage> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  'x $quantity',
+                  'x ${item.quantity}',
                   style: const TextStyle(fontSize: 14),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '\$${lineTotal.toStringAsFixed(2)}',
+                  '₱${item.totalPrice.toStringAsFixed(0)}',
                   style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
@@ -282,7 +288,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
                 ),
               ),
               Text(
-                '\$${_totalPrice.toStringAsFixed(2)}',
+                '₱${_totalPrice.toStringAsFixed(0)}',
                 style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
@@ -326,7 +332,7 @@ class _CheckoutPageState extends State<CheckoutPage> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
-              onPressed: _summary.isEmpty
+              onPressed: widget.cartItems.isEmpty
                   ? null
                   : () async {
                       final messenger = ScaffoldMessenger.of(context);
@@ -352,36 +358,45 @@ class _CheckoutPageState extends State<CheckoutPage> {
                           return;
                         }
 
-                        final items = _summary.entries
-                            .map((entry) => {
-                                  'name': entry.key.name,
-                                  'price': entry.key.price,
-                                  'quantity': entry.value,
+                        final functionItems = widget.cartItems
+                            .map((item) => {
+                                  'coffeeId': item.coffee.id,
+                                  'quantity': item.quantity,
+                                  'size': item.size,
+                                  'price': item.price,
                                 })
                             .toList();
 
-                        final totalPrice = _totalPrice;
+                        final callable =
+                            FirebaseFunctions.instance.httpsCallable('placeOrder');
+                        final result = await callable.call({
+                          'paymentMethod': _selectedPaymentMethod,
+                          'items': functionItems,
+                        });
+
+                        final resultData = result.data;
+                        final data = resultData is Map
+                            ? Map<String, dynamic>.from(resultData as Map)
+                            : <String, dynamic>{};
+
+                        final orderId = data['orderId'] as String?;
+                        final returnedItemsRaw = data['items'] as List?;
+                        final returnedItems = (returnedItemsRaw ?? [])
+                            .whereType<Map>()
+                            .map((e) => Map<String, dynamic>.from(e))
+                            .toList();
+                        final totalPrice =
+                            (data['totalPrice'] as num?)?.toDouble() ?? _totalPrice;
                         final orderTimestamp = DateTime.now();
 
-                        final docRef = await FirebaseFirestore.instance
-                            .collection('orders')
-                            .add({
-                          'userId': user.uid,
-                          'userName': user.displayName,
-                          'userEmail': user.email,
-                          'items': items,
-                          'totalPrice': totalPrice,
-                          'timestamp': orderTimestamp,
-                          'status': 'pending',
-                          'paymentMethod': _selectedPaymentMethod,
-                          'paymentStatus': 'paid',
-                          'paidAt': orderTimestamp,
-                        });
+                        if (orderId == null || orderId.isEmpty) {
+                          throw Exception('Invalid orderId returned from server');
+                        }
 
                         if (!mounted) return;
 
                         setState(() {
-                          _summary.clear();
+                          widget.cartItems.clear();
                         });
                         widget.cartItems.clear();
                         widget.onCartCleared();
@@ -390,11 +405,17 @@ class _CheckoutPageState extends State<CheckoutPage> {
                         );
 
                         await _showOrderReceipt(
-                          orderId: docRef.id,
+                          orderId: orderId,
                           timestamp: orderTimestamp,
-                          items: items,
+                          items: returnedItems,
                           totalPrice: totalPrice,
                           paymentMethod: _selectedPaymentMethod,
+                        );
+                      } on FirebaseFunctionsException catch (e) {
+                        messenger.showSnackBar(
+                          AppSnackBars.error(
+                            e.message ?? 'Failed to place order. Please try again.',
+                          ),
                         );
                       } catch (e) {
                         messenger.showSnackBar(

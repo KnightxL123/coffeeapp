@@ -580,23 +580,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
       context: context,
       builder: (context) {
         return AlertDialog(
-          title: const Text('Delete account'),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, color: Colors.red.shade700, size: 28),
+              const SizedBox(width: 12),
+              const Text('Delete Account?'),
+            ],
+          ),
           content: const Text(
-            'This will permanently delete your account and profile data. '
+            'This will permanently delete your account, favorites, reviews, and all associated data.\n\n'
             'This action cannot be undone.',
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
+              child: Text('Cancel', style: TextStyle(color: Colors.grey.shade700)),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.brown[300],
-                foregroundColor: Colors.brown[900],
+                backgroundColor: Colors.red.shade600,
+                foregroundColor: Colors.white,
               ),
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Delete'),
+              child: const Text('Delete Account'),
             ),
           ],
         );
@@ -608,15 +615,38 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final uid = user.uid;
 
+      // Delete user's favorites
+      final favoritesSnapshot = await FirebaseFirestore.instance
+          .collection('favorites')
+          .where('userId', isEqualTo: uid)
+          .get();
+      for (final doc in favoritesSnapshot.docs) {
+        await doc.reference.delete();
+      }
+
+      // Delete user's reviews
+      final reviewsSnapshot = await FirebaseFirestore.instance
+          .collection('reviews')
+          .where('userId', isEqualTo: uid)
+          .get();
+      for (final doc in reviewsSnapshot.docs) {
+        await doc.reference.delete();
+      }
+
+      // Delete user document
       await FirebaseFirestore.instance
           .collection('users')
           .doc(uid)
           .delete()
           .catchError((_) {});
 
+      // Delete Firebase Auth user
       await user.delete();
 
       if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        AppSnackBars.success('Account deleted successfully.'),
+      );
       Navigator.pushAndRemoveUntil(
         context,
         MaterialPageRoute(builder: (context) => const LoginScreen()),

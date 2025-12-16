@@ -135,7 +135,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
           ),
         ),
         child: SafeArea(
-          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          child: StreamBuilder<QuerySnapshot>(
             stream: stream,
             builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -158,7 +158,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
               );
             }
 
-            final docs = snapshot.data?.docs ?? [];
+            final docs = snapshot.data?.docs.toList() ?? [];
 
             if (docs.isEmpty) {
               return const Center(
@@ -171,8 +171,10 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
 
             // Sort by timestamp descending in Dart to avoid index issues.
             docs.sort((a, b) {
-              final aTime = a.data()['timestamp'];
-              final bTime = b.data()['timestamp'];
+              final aData = (a.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
+              final bData = (b.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
+              final aTime = aData['timestamp'];
+              final bTime = bData['timestamp'];
               if (aTime is Timestamp && bTime is Timestamp) {
                 return bTime.compareTo(aTime);
               }
@@ -185,7 +187,7 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
                 final doc = docs[index];
-                final data = doc.data();
+                final data = (doc.data() as Map<String, dynamic>?) ?? <String, dynamic>{};
                 final timestamp = data['timestamp'];
                 final dateTime =
                     timestamp is Timestamp ? timestamp.toDate() : DateTime.now();
@@ -208,7 +210,6 @@ class _OrderHistoryPageState extends State<OrderHistoryPage> {
                       MaterialPageRoute(
                         builder: (context) => OrderDetailsPage(
                           orderId: doc.id,
-                          orderData: data,
                         ),
                       ),
                     );

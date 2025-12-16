@@ -1,17 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/app_snackbars.dart';
 import 'register_screen.dart';
-import 'home_screen.dart';
 
 /// Admin dashboard URL - replace with your actual deployed admin URL
 const String kAdminDashboardUrl = 'https://coffeeapp-11809.web.app';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  /// Optional error message passed from AuthGate (e.g., "Account disabled")
+  final String? initialErrorMessage;
+
+  /// Callback to notify AuthGate that the error message has been consumed/displayed
+  final VoidCallback? onErrorMessageConsumed;
+
+  /// Callback to notify AuthGate that login was successful
+  final VoidCallback? onLoginSuccess;
+
+  const LoginScreen({
+    super.key,
+    this.initialErrorMessage,
+    this.onErrorMessageConsumed,
+    this.onLoginSuccess,
+  });
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -41,6 +52,13 @@ class _LoginScreenState extends State<LoginScreen>
   @override
   void initState() {
     super.initState();
+
+    // If AuthGate passed an initial error message, set it
+    if (widget.initialErrorMessage != null) {
+      _errorMessage = widget.initialErrorMessage;
+      // Notify AuthGate that the message has been consumed
+      widget.onErrorMessageConsumed?.call();
+    }
     
     // Setup entry animation
     _animController = AnimationController(
@@ -94,109 +112,46 @@ class _LoginScreenState extends State<LoginScreen>
     setState(() => _isLoading = true);
 
     try {
-      final credential = await FirebaseAuth.instance.signInWithEmailAndPassword(
+      // Just sign in - AuthGate will handle routing based on user state
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
         email: _emailController.text.trim(),
         password: _passwordController.text.trim(),
       );
-
-      final user = credential.user;
-      if (user != null) {
-        bool isAdmin = false;
-        bool isDisabled = false;
-        try {
-          final doc = await FirebaseFirestore.instance
-              .collection('users')
-              .doc(user.uid)
-              .get();
-          final data = doc.data();
-          if (data != null) {
-            if (data['isAdmin'] == true) {
-              isAdmin = true;
-            }
-            if (data['isDisabled'] == true) {
-              isDisabled = true;
-            }
-          }
-        } catch (_) {
-          // If user doc is missing or fails, fall back to normal user.
-        }
-
-        // Check if user is disabled
-        if (isDisabled) {
-          await FirebaseAuth.instance.signOut();
-          if (!mounted) return;
-          setState(() {
-            _errorMessage = 'Your account has been disabled. Please contact support.';
-            _isLoading = false;
-          });
-          return;
-        }
-
-        if (!mounted) return;
-
-        if (isAdmin) {
-          // Option A: Open admin dashboard in system browser
-          ScaffoldMessenger.of(context).showSnackBar(
-            AppSnackBars.info('Opening admin dashboard in your browser...'),
-          );
-
-          final uri = Uri.parse(kAdminDashboardUrl);
-          final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
-
-          if (!launched) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              AppSnackBars.error('Could not open admin dashboard.'),
-            );
-          }
-
-          // Sign out from the app - admins manage via web
-          await FirebaseAuth.instance.signOut();
-          if (!mounted) return;
-          setState(() => _isLoading = false);
-          return;
-        }
-
-        // Customer flow: navigate to HomeScreen
-        Navigator.pushReplacement(
-          context,
-          PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) =>
-                const HomeScreen(),
-            transitionsBuilder: (context, animation, secondaryAnimation, child) {
-              return FadeTransition(
-                opacity: animation,
-                child: child,
-              );
-            },
-            transitionDuration: const Duration(milliseconds: 300),
-          ),
-        );
-      }
+      // Notify AuthGate that login succeeded to force a rebuild
+      widget.onLoginSuccess?.call();
     } on FirebaseAuthException catch (e) {
       if (mounted) {
         String message;
         switch (e.code) {
           case 'user-not-found':
-            message = 'No user found for that email.';
+            message = 'No account found with this email.';
             break;
           case 'wrong-password':
             message = 'Incorrect password. Please try again.';
             break;
           case 'invalid-email':
-            message = 'The email address is invalid.';
+            message = 'Please enter a valid email address.';
             break;
           case 'user-disabled':
             message = 'This account has been disabled.';
             break;
+          case 'invalid-credential':
+            message = 'Invalid email or password. Please check your credentials.';
+            break;
+          case 'too-many-requests':
+            message = 'Too many failed attempts. Please try again later.';
+            break;
+          case 'network-request-failed':
+            message = 'Network error. Please check your connection.';
+            break;
           default:
-            message = 'Login failed. Please try again.';
+            message = 'Login failed: ${e.code}';
         }
         setState(() => _errorMessage = message);
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _errorMessage = 'Login failed. Please try again.');
+        setState(() => _errorMessage = 'Login failed: $e');
       }
     } finally {
       if (mounted) {

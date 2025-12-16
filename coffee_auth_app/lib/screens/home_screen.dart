@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/coffee.dart';
+import '../models/cart_item.dart';
 import '../widgets/skeleton_loaders.dart';
 import '../widgets/app_snackbars.dart';
 import 'login_screen.dart';
@@ -14,6 +15,7 @@ import 'profile_screen.dart';
 import 'cart_page.dart';
 import 'order_history_page.dart';
 import 'favorites_page.dart';
+import 'blog_page.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,8 +27,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<Coffee> _allCoffees = [];
   bool _isLoadingCoffees = true;
+  String? _coffeesError;
 
-  final List<Coffee> _cartItems = [];
+  final List<CartItem> _cartItems = [];
   int _selectedIndex = 0;
 
   final List<String> _categories = ['All', 'Coffee', 'Pastry', 'Tea', 'Combos'];
@@ -39,7 +42,7 @@ class _HomeScreenState extends State<HomeScreen> {
   int _currentBannerIndex = 0;
   Timer? _bannerTimer;
 
-  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _coffeesSubscription;
+  StreamSubscription<QuerySnapshot>? _coffeesSubscription;
 
   @override
   void initState() {
@@ -72,6 +75,7 @@ class _HomeScreenState extends State<HomeScreen> {
         setState(() {
           _allCoffees = coffees;
           _isLoadingCoffees = false;
+          _coffeesError = null;
         });
       },
       onError: (e) {
@@ -79,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
         if (!mounted) return;
         setState(() {
           _isLoadingCoffees = false;
+          _coffeesError = 'Failed to load menu. Please try again.';
         });
       },
     );
@@ -261,8 +266,16 @@ class _HomeScreenState extends State<HomeScreen> {
     _addMultipleToCart(coffee, 1);
   }
 
-  void _addMultipleToCart(Coffee coffee, int quantity) {
+  void _addMultipleToCart(Coffee coffee, int quantity, {String? size, double? sizePrice}) {
     if (quantity <= 0) return;
+
+    // Block unavailable items
+    if (!coffee.isAvailable) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        AppSnackBars.info('This item is currently unavailable.'),
+      );
+      return;
+    }
 
     // Block ordering for guests
     final user = FirebaseAuth.instance.currentUser;
@@ -273,12 +286,22 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
+    final selectedSize = size ?? 'M';
+    final price = sizePrice ?? coffee.getPriceForSize(selectedSize);
+    final cartKey = '${coffee.id}_$selectedSize';
+
     setState(() {
-      _cartItems.addAll(List<Coffee>.filled(quantity, coffee));
+      // Check if item with same size already exists in cart
+      final existingIndex = _cartItems.indexWhere((item) => item.cartKey == cartKey);
+      if (existingIndex >= 0) {
+        _cartItems[existingIndex].quantity += quantity;
+      } else {
+        _cartItems.add(CartItem.withPrice(coffee, selectedSize, price, quantity: quantity));
+      }
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
-      AppSnackBars.success('Added $quantity × ${coffee.name} to cart'),
+      AppSnackBars.success('Added $quantity × ${coffee.name} ($selectedSize) to cart'),
     );
   }
 
@@ -321,12 +344,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _selectedIndex = index;
     });
 
-    if (index == 2) {
-      _openCart();
-    } else if (index == 1) {
+    if (index == 1) {
       Navigator.push(
         context,
         MaterialPageRoute(builder: (context) => const OrderHistoryPage()),
+      );
+    } else if (index == 2) {
+      _openCart();
+    } else if (index == 3) {
+      Navigator.push(
+        context,
+        MaterialPageRoute(builder: (context) => const BlogPage()),
       );
     }
   }
@@ -348,7 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (context) => const FavoritesPage(),
+                  builder: (context) => FavoritesPage(onAddToCart: _addMultipleToCart),
                 ),
               );
             },
@@ -471,6 +499,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     icon: Icon(Icons.shopping_cart),
                     label: 'Cart',
                   ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.article),
+                    label: 'Blog',
+                  ),
                 ],
               ),
             ),
@@ -557,7 +589,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
 
-              // Product grid / loading / empty state
+              // Product grid / loading / error / empty state
               if (_isLoadingCoffees)
                 SliverToBoxAdapter(
                   child: Padding(
@@ -566,6 +598,13 @@ class _HomeScreenState extends State<HomeScreen> {
                       height: 400,
                       child: _buildProductGridSkeleton(),
                     ),
+                  ),
+                )
+              else if (_coffeesError != null)
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 300,
+                    child: _buildErrorState(),
                   ),
                 )
               else if (filteredCoffees.isEmpty)
@@ -611,6 +650,50 @@ class _HomeScreenState extends State<HomeScreen> {
         childAspectRatio: 0.68,
       ),
       itemBuilder: (context, index) => SkeletonLoaders.productCard(),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 64,
+            color: Colors.brown[300],
+          ),
+          const SizedBox(height: 16),
+          Text(
+            _coffeesError ?? 'Something went wrong',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: () {
+              setState(() {
+                _isLoadingCoffees = true;
+                _coffeesError = null;
+              });
+              _coffeesSubscription?.cancel();
+              _subscribeToCoffees();
+            },
+            icon: const Icon(Icons.refresh),
+            label: const Text('Retry'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.brown[400],
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -863,6 +946,7 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildCoffeeCard(Coffee coffee) {
     final isFavorite = _favoriteItemIds.contains(coffee.id);
     final heroTag = 'coffee-image-${coffee.id}';
+    final isAvailable = coffee.isAvailable;
 
     return GestureDetector(
       onTap: () => _openDetails(coffee),
@@ -917,6 +1001,35 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
+                    // Sold Out overlay
+                    if (!isAvailable)
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(20),
+                            ),
+                            color: Colors.black.withOpacity(0.5),
+                          ),
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: Colors.red.shade700,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: const Text(
+                                'SOLD OUT',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     // Favorite button
                     Positioned(
                       top: 8,
@@ -994,16 +1107,18 @@ class _HomeScreenState extends State<HomeScreen> {
                             ),
                           ),
                           GestureDetector(
-                            onTap: () => _addToCart(coffee),
+                            onTap: isAvailable ? () => _addToCart(coffee) : null,
                             child: Container(
                               height: 30,
                               width: 30,
                               decoration: BoxDecoration(
-                                color: Colors.brown.shade600,
+                                color: isAvailable
+                                    ? Colors.brown.shade600
+                                    : Colors.grey.shade400,
                                 borderRadius: BorderRadius.circular(999),
                               ),
-                              child: const Icon(
-                                Icons.add,
+                              child: Icon(
+                                isAvailable ? Icons.add : Icons.block,
                                 color: Colors.white,
                                 size: 16,
                               ),
