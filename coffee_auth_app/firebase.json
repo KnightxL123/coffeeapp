@@ -1,1 +1,39 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"coffeeapp-11809","appId":"1:792700783094:android:3c206a1eecf02b238ddfd7","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"coffeeapp-11809","configurations":{"android":"1:792700783094:android:3c206a1eecf02b238ddfd7","ios":"1:792700783094:ios:bbcce3c71171c09d8ddfd7","macos":"1:792700783094:ios:bbcce3c71171c09d8ddfd7","web":"1:792700783094:web:328818116396deaf8ddfd7","windows":"1:792700783094:web:84e872da5ab43c848ddfd7"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "coffeeapp-11809",
+          "appId": "1:792700783094:android:3c206a1eecf02b238ddfd7",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "coffeeapp-11809",
+          "configurations": {
+            "android": "1:792700783094:android:3c206a1eecf02b238ddfd7",
+            "ios": "1:792700783094:ios:bbcce3c71171c09d8ddfd7",
+            "macos": "1:792700783094:ios:bbcce3c71171c09d8ddfd7",
+            "web": "1:792700783094:web:328818116396deaf8ddfd7",
+            "windows": "1:792700783094:web:84e872da5ab43c848ddfd7"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import 'login_screen.dart';
 import 'home_screen.dart';
 
-/// Admin dashboard URL - same constant used in login_screen.dart
-const String _kAdminDashboardUrl = 'https://coffeeapp-11809.web.app';
-
+/// Customer-only app - no admin routing
 /// AuthGate listens to FirebaseAuth.authStateChanges() and routes the user:
 /// - null user → LoginScreen
 /// - disabled user → sign out + LoginScreen with error message
-/// - admin user → launch admin dashboard URL + sign out
-/// - regular customer → HomeScreen
+/// - all logged-in users → HomeScreen (customer interface)
 class AuthGate extends StatefulWidget {
   const AuthGate({super.key});
 
@@ -74,8 +70,7 @@ class _AuthGateState extends State<AuthGate> {
           );
         }
 
-        // User is logged in → check Firestore user doc for admin/disabled status
-        // Use a key based on user.uid to force FutureBuilder to rebuild on user change
+        // User is logged in → check if disabled, otherwise go to HomeScreen
         return FutureBuilder<_UserCheckResult>(
           key: ValueKey(user.uid),
           future: _checkUserStatus(user),
@@ -98,13 +93,7 @@ class _AuthGateState extends State<AuthGate> {
               return _buildLoadingScreen();
             }
 
-            if (result.isAdmin) {
-              // Admin user: launch dashboard and sign out
-              _handleAdminUser();
-              return _buildLoadingScreen();
-            }
-
-            // Regular customer → HomeScreen
+            // All logged-in users (including admins) → HomeScreen (customer interface)
             return const HomeScreen();
           },
         );
@@ -176,29 +165,6 @@ class _AuthGateState extends State<AuthGate> {
         setState(() {
           _loginErrorMessage =
               'Your account has been disabled. Please contact support.';
-          _isProcessing = false;
-        });
-      }
-    });
-  }
-
-  void _handleAdminUser() {
-    if (_isProcessing) return;
-    _isProcessing = true;
-
-    // Launch admin dashboard in browser
-    final uri = Uri.parse(_kAdminDashboardUrl);
-    launchUrl(uri, mode: LaunchMode.externalApplication).then((launched) {
-      if (!launched) {
-        debugPrint('AuthGate: Could not launch admin dashboard URL');
-      }
-    });
-
-    // Sign out so the mobile app returns to login
-    FirebaseAuth.instance.signOut().then((_) {
-      if (mounted) {
-        setState(() {
-          _loginErrorMessage = null;
           _isProcessing = false;
         });
       }
